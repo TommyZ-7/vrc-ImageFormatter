@@ -175,8 +175,10 @@ fn encode_avif(img: &DynamicImage, output_path: &Path, quality: u8, lossless: bo
 
 /// JPEG XL エンコード (speed: 1=最遅/高品質 〜 10=最速/低品質)
 fn encode_jxl(img: &DynamicImage, output_path: &Path, quality: u8, lossless: bool, speed: u8) -> Result<(), String> {
-    let rgba_img = img.to_rgba8();
-    let (width, height) = (rgba_img.width(), rgba_img.height());
+    // jpegxl-rs 0.14.0 has a bug where `has_alpha(true)` causes an API usage error.
+    // As a workaround, we drop the alpha channel and encode as RGB.
+    let rgb_img = img.to_rgb8();
+    let (width, height) = (rgb_img.width(), rgb_img.height());
 
     // speed 1-10 を JXL の EncoderSpeed に変換
     // JXL speed: 1(Tortoise/最遅) 〜 9(Lightning/最速)
@@ -194,6 +196,7 @@ fn encode_jxl(img: &DynamicImage, output_path: &Path, quality: u8, lossless: boo
     let mut encoder = if lossless {
         jpegxl_rs::encoder_builder()
             .lossless(true)
+            .uses_original_profile(true)
             .speed(jxl_speed)
             .build()
             .map_err(|e| format!("JPEG XL エンコーダーの初期化に失敗: {}", e))?
@@ -208,7 +211,7 @@ fn encode_jxl(img: &DynamicImage, output_path: &Path, quality: u8, lossless: boo
     };
 
     let result: jpegxl_rs::encode::EncoderResult<u8> = encoder
-        .encode(&rgba_img, width, height)
+        .encode(&rgb_img, width, height)
         .map_err(|e| format!("JPEG XL エンコードに失敗: {}", e))?;
 
     fs::write(output_path, result.data)

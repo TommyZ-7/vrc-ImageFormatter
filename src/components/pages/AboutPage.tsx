@@ -1,4 +1,4 @@
-import { Heart } from "lucide-react";
+
 
 export function AboutPage() {
   return (
@@ -25,35 +25,18 @@ export function AboutPage() {
 
         <div className="h-px bg-white/5 my-4" />
 
-        <h3 className="text-sm font-medium text-white/50 mb-3">使用技術</h3>
-        <div className="grid grid-cols-2 gap-2">
-          <TechItem name="Tauri v2" description="デスクトップアプリフレームワーク" />
-          <TechItem name="React" description="UIフレームワーク" />
-          <TechItem name="Rust" description="バックエンド処理" />
-          <TechItem name="TailwindCSS v4" description="スタイリング" />
-          <TechItem name="image (crate)" description="画像処理・JPEG" />
-          <TechItem name="webp (crate)" description="WebPエンコード" />
-          <TechItem name="ravif (crate)" description="AVIFエンコード" />
-          <TechItem name="notify (crate)" description="ファイル監視" />
-        </div>
-
-        <div className="h-px bg-white/5 my-4" />
-
-        <div className="flex items-center gap-1.5 text-xs text-white/30">
-          <span>Made with</span>
-          <Heart size={12} className="text-red-400" fill="currentColor" />
-          <span>for VRChat community</span>
+        <div>
+          <h3 className="text-sm font-medium text-white/60 mb-2">開発者</h3>
+          <a
+            href="https://x.com/TommyZ794685"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-sm text-[#0078d4] hover:text-[#1a86d9] transition-colors"
+          >
+            TommyZ7
+          </a>
         </div>
       </div>
-    </div>
-  );
-}
-
-function TechItem({ name, description }: { name: string; description: string }) {
-  return (
-    <div className="bg-[#1a1a1a] rounded-md px-3 py-2">
-      <div className="text-xs font-medium text-white/70">{name}</div>
-      <div className="text-xs text-white/30">{description}</div>
     </div>
   );
 }

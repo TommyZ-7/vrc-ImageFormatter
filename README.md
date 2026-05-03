@@ -1,7 +1,69 @@
-# Tauri + React + Typescript
+# VRC-ImageFormatter
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+VRC-ImageFormatterは、VRChatユーザー向けに最適化された自動画像圧縮ツールです。
+指定したフォルダを監視し、追加された画像を自動的に高効率フォーマットに変換・リサイズすることで、ディスク容量を節約し、パフォーマンス向上に貢献します。
 
-## Recommended IDE Setup
+## 主な機能
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+*   **自動監視＆バックグラウンド処理**
+    指定されたフォルダを再帰的に監視し、新しい画像が追加されると自動的にバックグラウンドの非同期スレッドで処理を開始します。
+*   **多彩な高効率フォーマット対応**
+    最新の画像フォーマットに対応しており、用途に合わせて最適な圧縮が可能です。
+    *   JPEG XL (JXL): 次世代の高画質・高圧縮フォーマット
+    *   AVIF: 高圧縮フォーマット
+    *   WebP: 広く普及している軽量フォーマット
+    *   JPEG: 互換性重視
+*   **高度な圧縮プロファイル**
+    複数のプロファイルを作成・管理し、同時に適用できます。
+    *   品質 (Quality) の調整
+    *   ロスレス (可逆圧縮) の切り替え
+    *   エンコード速度の最適化 (1〜10のスピード調整)
+*   **自動リサイズ機能**
+    高解像度すぎる画像を自動でリサイズします。
+    *   アスペクト比を維持したリサイズ
+    *   解像度テンプレート対応 (HD, FHD, 2K, 4Kなど)
+*   **ダッシュボード＆統計機能**
+    これまでに圧縮したファイル数、削減したデータ量(バイト数)、圧縮率などをリアルタイムで確認できます。
+
+## 技術スタック
+
+本アプリケーションは以下の技術を使用して構築されています。
+
+*   **フロントエンド**: React, TypeScript, Vite, Tailwind CSS, Framer Motion
+*   **バックエンド**: Rust, Tauri (v2)
+*   **主要なRustクレート**:
+    *   `image`: 画像処理基盤
+    *   `jpegxl-rs`: JPEG XL エンコード
+    *   `ravif`: AVIF エンコード
+    *   `webp`: WebP エンコード
+    *   `notify`: ファイルシステムの監視
+
+## 開発環境のセットアップ
+
+### 前提条件
+
+*   Node.js (Bun または npm/yarn/pnpm)
+*   Rust (cargo)
+*   Tauri の前提条件となる各種ビルドツール (C++ Build Tools など)
+
+### インストールと実行
+
+1.  依存パッケージのインストール
+    ```bash
+    bun install
+    ```
+
+2.  開発サーバーの起動 (デスクトップアプリとして起動)
+    ```bash
+    bun run tauri dev
+    ```
+
+### ビルド
+
+本番用の実行可能ファイルを作成する場合は以下のコマンドを実行します。
+
+```bash
+bun run tauri build
+```
+
+出力されたインストーラーや実行ファイルは `src-tauri/target/release/bundle` ディレクトリ内に生成されます。

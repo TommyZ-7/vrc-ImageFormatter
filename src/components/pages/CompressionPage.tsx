@@ -371,7 +371,35 @@ function ProfileCard({
               </div>
               {profile.resize_enabled && (
                 <>
-                  <FieldLabel label="解像度" />
+                  <div className="flex items-center justify-between mb-1.5">
+                    <FieldLabel label="解像度" className="!mb-0" />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => handleFieldChange({ width: 1280, height: 720 })}
+                        className="px-1.5 py-0.5 text-[9px] rounded bg-white/5 border border-white/10 text-white/50 hover:bg-white/10 hover:text-white/80 transition-colors cursor-pointer"
+                      >
+                        HD
+                      </button>
+                      <button
+                        onClick={() => handleFieldChange({ width: 1920, height: 1080 })}
+                        className="px-1.5 py-0.5 text-[9px] rounded bg-white/5 border border-white/10 text-white/50 hover:bg-white/10 hover:text-white/80 transition-colors cursor-pointer"
+                      >
+                        FHD
+                      </button>
+                      <button
+                        onClick={() => handleFieldChange({ width: 2560, height: 1440 })}
+                        className="px-1.5 py-0.5 text-[9px] rounded bg-white/5 border border-white/10 text-white/50 hover:bg-white/10 hover:text-white/80 transition-colors cursor-pointer"
+                      >
+                        2K
+                      </button>
+                      <button
+                        onClick={() => handleFieldChange({ width: 3840, height: 2160 })}
+                        className="px-1.5 py-0.5 text-[9px] rounded bg-white/5 border border-white/10 text-white/50 hover:bg-white/10 hover:text-white/80 transition-colors cursor-pointer"
+                      >
+                        4K
+                      </button>
+                    </div>
+                  </div>
                   <div className="flex items-center gap-2 mb-3">
                     <input
                       type="number"

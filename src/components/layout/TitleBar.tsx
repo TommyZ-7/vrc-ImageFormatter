@@ -9,9 +9,14 @@ export function TitleBar() {
       data-tauri-drag-region
       className="flex items-center justify-between h-8 bg-[#1a1a1a] select-none shrink-0"
       style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}
+      onPointerDown={(e) => {
+        if (e.buttons === 1) {
+          appWindow.startDragging();
+        }
+      }}
     >
-      <div className="flex items-center gap-2 pl-3" data-tauri-drag-region>
-        <span className="text-xs font-semibold text-white/70" data-tauri-drag-region>
+      <div className="flex items-center gap-2 pl-3 pointer-events-none">
+        <span className="text-xs font-semibold text-white/70">
           VRC Image Formatter
         </span>
       </div>
