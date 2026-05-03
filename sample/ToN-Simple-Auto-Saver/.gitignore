@@ -1,0 +1,53 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.key
+*.key.pub
+
+ui_sample/
+tauri-steamvr-test-main/
+
+# Private terror data (fetched from private repo during CI build)
+src-tauri/src/terror_data.rs
+
+# .NET build outputs
+src-dotnet/**/bin/
+src-dotnet/**/obj/
+src-dotnet/**/*.log
+
+# Sidecar binaries (built in CI)
+src-tauri/binaries/*.exe
+src-tauri/binaries/*.pdb
+
+# Screenshots and temporary images
+*.png
+*.jpg
+*.jpeg
+*.webp
+!src-tauri/icons/*.png
+!public/**/*.png
+!src/assets/**/*.png
+
+# Temporary/test files
+~$/
