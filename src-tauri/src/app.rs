@@ -40,7 +40,24 @@ impl VrcApp {
         style.visuals.window_fill = Color32::from_rgb(0x1a, 0x1a, 0x1a);
         style.visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(0x2d, 0x2d, 0x2d);
         cc.egui_ctx.set_style(style);
-        // 日本語フォントはデフォルトに任せる（eguiはNoto含む）
+        // 日本語フォント埋め込み（豆腐対策）- Noto Sans JP を最優先
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "NotoSansJP".to_owned(),
+            egui::FontData::from_static(include_bytes!("../assets/NotoSansJP.ttf")).into(),
+        );
+        // Proportional と Monospace の先頭に挿入して日本語を優先
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "NotoSansJP".to_owned());
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .insert(0, "NotoSansJP".to_owned());
+        cc.egui_ctx.set_fonts(fonts);
         let state: SharedState = Arc::new(Mutex::new(AppState::default()));
         let watcher: SharedWatcher = Arc::new(Mutex::new(None));
 
@@ -77,9 +94,9 @@ impl VrcApp {
                     .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 13))),
             )
             .show(ctx, |ui| {
-                // Drag領域
+                // Drag領域 - Sense::drag にしてボタンのクリックを妨げない
                 let bar_rect = ui.available_rect_before_wrap();
-                let bar_response = ui.interact(bar_rect, ui.id().with("drag"), egui::Sense::click_and_drag());
+                let bar_response = ui.interact(bar_rect, ui.id().with("drag"), egui::Sense::drag());
                 if bar_response.drag_started_by(egui::PointerButton::Primary) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
@@ -153,25 +170,24 @@ impl VrcApp {
                         Color32::from_rgba_unmultiplied(255, 255, 255, 130)
                     };
                     let btn = egui::Button::new(
-                        RichText::new(format!("{}  {}", icon, label))
+                        egui::RichText::new(format!("{}  {}", icon, label))
                             .size(13.0)
                             .color(text_color),
                     )
                     .fill(bg)
-                    .corner_radius(6);
-                    if ui.add_sized([176.0, 36.0], btn).clicked() {
+                    .corner_radius(6)
+                    .wrap_mode(egui::TextWrapMode::Truncate);
+                    let w = ui.available_width();
+                    if ui.add_sized([w, 36.0], btn).clicked() {
                         self.page = id;
                     }
                     ui.add_space(2.0);
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                     ui.add_space(8.0);
-                    let sep = egui::Frame::new()
-                        .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 25))
-                        .corner_radius(0);
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(176.0, 1.0), egui::Sense::hover());
+                    let w = ui.available_width();
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 1.0), egui::Sense::hover());
                     ui.painter().rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(255, 255, 255, 25));
-                    let _ = sep;
                 });
             });
     }
@@ -184,14 +200,18 @@ impl VrcApp {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    match self.page {
-                        Page::Home => self.ui_home(ui),
-                        Page::Compression => self.ui_compression(ui),
-                        Page::Settings => self.ui_settings(ui, ctx),
-                        Page::About => self.ui_about(ui),
-                    }
-                });
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // 横幅を確保してレイアウト崩れ防止
+                        ui.set_width(ui.available_width());
+                        match self.page {
+                            Page::Home => self.ui_home(ui),
+                            Page::Compression => self.ui_compression(ui),
+                            Page::Settings => self.ui_settings(ui, ctx),
+                            Page::About => self.ui_about(ui),
+                        }
+                    });
             });
     }
 
@@ -223,37 +243,52 @@ impl VrcApp {
             );
         });
         ui.add_space(12.0);
-        // 4 stats
-        ui.columns(4, |cols| {
-            let saved = stats.total_original_bytes.saturating_sub(stats.total_compressed_bytes);
-            let data = [
-                ("総圧縮数", stats.total_compressed.to_string(), Color32::from_rgb(0x00, 0x78, 0xd4)),
-                ("今回のセッション", stats.session_compressed.to_string(), Color32::from_rgb(0x8b, 0x5c, 0xf6)),
-                ("節約容量", format_bytes(saved), Color32::from_rgb(0x10, 0xb9, 0x81)),
-                ("平均圧縮率", {
-                    if stats.total_original_bytes > 0 {
-                        compression_ratio(stats.total_original_bytes, stats.total_compressed_bytes)
-                    } else {
-                        "—".to_string()
-                    }
-                }, Color32::from_rgb(0xf5, 0x9e, 0x0b)),
-            ];
-            for (i, (label, value, accent)) in data.into_iter().enumerate() {
-                cols[i].vertical(|ui| {
+        // 4 stats - レスポンシブ Grid で崩れ防止
+        let avail_w = ui.available_width();
+        let cols = if avail_w < 650.0 { 2 } else { 4 };
+        let saved = stats.total_original_bytes.saturating_sub(stats.total_compressed_bytes);
+        let data = [
+            ("総圧縮数", stats.total_compressed.to_string()),
+            ("今回のセッション", stats.session_compressed.to_string()),
+            ("節約容量", format_bytes(saved)),
+            ("平均圧縮率", {
+                if stats.total_original_bytes > 0 {
+                    compression_ratio(stats.total_original_bytes, stats.total_compressed_bytes)
+                } else {
+                    "—".to_string()
+                }
+            }),
+        ];
+        egui::Grid::new("stats_grid")
+            .num_columns(cols)
+            .spacing([8.0, 8.0])
+            .show(ui, |ui| {
+                for (idx, (label, value)) in data.into_iter().enumerate() {
                     egui::Frame::new()
                         .fill(Color32::from_rgb(0x2d, 0x2d, 0x2d))
                         .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 13)))
                         .corner_radius(8)
                         .inner_margin(egui::Margin::same(12))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(label).size(11.0).color(Color32::from_rgba_unmultiplied(255, 255, 255, 130)));
+                            ui.set_width((avail_w - 8.0 * (cols as f32 - 1.0)) / cols as f32 - 24.0);
+                            ui.label(
+                                egui::RichText::new(label)
+                                    .size(11.0)
+                                    .color(Color32::from_rgba_unmultiplied(255, 255, 255, 130)),
+                            );
                             ui.add_space(4.0);
-                            ui.label(RichText::new(value).size(20.0).strong().color(Color32::WHITE));
-                            let _ = accent;
+                            ui.label(
+                                egui::RichText::new(value)
+                                    .size(18.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            );
                         });
-                });
-            }
-        });
+                    if (idx + 1) % cols == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
         ui.add_space(16.0);
         ui.label(RichText::new(format!("処理キュー ({})", queue.len())).size(13.0).color(Color32::from_rgba_unmultiplied(255, 255, 255, 150)).strong());
         if queue.is_empty() {
@@ -286,6 +321,8 @@ impl VrcApp {
             .corner_radius(8)
             .inner_margin(egui::Margin::symmetric(12,8))
             .show(ui, |ui| {
+                // 横幅確保して崩れ防止
+                ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let status_icon = match item.status {
                         QueueStatus::Processing => "⟳",
@@ -300,11 +337,28 @@ impl VrcApp {
                         QueueStatus::Pending => Color32::from_rgba_unmultiplied(255,255,255,80),
                     };
                     ui.label(RichText::new(status_icon).size(14.0).color(status_color));
+                    // 中央は可変幅、右側は固定幅を確保
+                    let right_w = 140.0;
+                    let avail = (ui.available_width() - right_w).max(80.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(filename).size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,230)));
-                        ui.label(RichText::new(format!("{} • {}", item.profile_name, item.format.to_uppercase())).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                        ui.set_max_width(avail);
+                        ui.add(
+                            egui::Label::new(RichText::new(filename).size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,230)))
+                                .truncate()
+                                .selectable(false),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{} • {}", item.profile_name, item.format.to_uppercase()))
+                                    .size(10.0)
+                                    .color(Color32::from_rgba_unmultiplied(255,255,255,100)),
+                            )
+                            .truncate()
+                            .selectable(false),
+                        );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.set_max_width(right_w);
                         match item.status {
                             QueueStatus::Completed => {
                                 if let Some(cs) = item.compressed_size {
@@ -315,7 +369,15 @@ impl VrcApp {
                                 }
                             }
                             QueueStatus::Failed => {
-                                ui.label(RichText::new(item.error.as_deref().unwrap_or("エラー")).size(11.0).color(Color32::from_rgb(0xef,0x44,0x44)));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(item.error.as_deref().unwrap_or("エラー"))
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(0xef,0x44,0x44)),
+                                    )
+                                    .truncate()
+                                    .selectable(false),
+                                );
                             }
                             _ => {
                                 ui.label(RichText::new(format_bytes(item.original_size)).size(11.0).color(Color32::from_rgba_unmultiplied(255,255,255,80)));
@@ -427,11 +489,16 @@ impl VrcApp {
                             p.enabled = enabled;
                             should_persist = true;
                         }
-                        // profile info (click to expand)
+                        // profile info (click to expand) - truncate対策
                         let header_resp = ui.vertical(|ui| {
+                            ui.set_max_width(ui.available_width() - 60.0);
                             ui.add_space(2.0);
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(&p.name).size(13.0).strong().color(Color32::WHITE));
+                                ui.add(
+                                    egui::Label::new(RichText::new(&p.name).size(13.0).strong().color(Color32::WHITE))
+                                        .truncate()
+                                        .selectable(false),
+                                );
                                 let (fmt_bg, fmt_fg) = format_colors(&p.format);
                                 egui::Frame::new().fill(fmt_bg).stroke(Stroke::new(1.0_f32, fmt_fg)).corner_radius(8).inner_margin(egui::Margin::symmetric(6,2)).show(ui, |ui| {
                                     ui.label(RichText::new(format_label(&p.format)).size(9.0).color(fmt_fg));
@@ -448,7 +515,11 @@ impl VrcApp {
                             if has_speed { sub.push_str(&format!("S{} ", p.encode_speed)); }
                             if p.resize_enabled { sub.push_str(&format!("{}×{} ", p.width, p.height)); }
                             if !p.suffix.is_empty() { sub.push_str(&p.suffix); }
-                            ui.label(RichText::new(sub.trim()).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,70)));
+                            ui.add(
+                                egui::Label::new(RichText::new(sub.trim()).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,70)))
+                                    .truncate()
+                                    .selectable(false),
+                            );
                         }).response;
                         if header_resp.interact(egui::Sense::click()).clicked() {
                             if is_expanded {
@@ -486,14 +557,16 @@ impl VrcApp {
                                 }
                                 ui.add_space(6.0);
                                 ui.label(RichText::new("フォーマット").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
-                                ui.horizontal(|ui| {
+                                // 横幅に応じて折り返し、崩れ防止
+                                ui.horizontal_wrapped(|ui| {
+                                    let btn_w = ((ui.available_width() - 12.0) / 4.0).clamp(60.0, 80.0);
                                     for fmt in [CompressionFormat::Jpeg, CompressionFormat::Webp, CompressionFormat::Avif, CompressionFormat::JpegXl] {
                                         let active = p.format == fmt;
                                         let (bg, fg) = format_colors(&fmt);
                                         let btn_bg = if active { bg } else { Color32::from_rgba_unmultiplied(255,255,255,10) };
                                         let btn_fg = if active { fg } else { Color32::from_rgba_unmultiplied(255,255,255,80) };
                                         let btn = egui::Button::new(RichText::new(format_label(&fmt)).size(10.0).color(btn_fg)).fill(btn_bg).corner_radius(6);
-                                        if ui.add_sized([60.0,24.0], btn).clicked() {
+                                        if ui.add_sized([btn_w,24.0], btn).clicked() {
                                             p.format = fmt.clone();
                                             should_persist = true;
                                         }
@@ -604,7 +677,12 @@ impl VrcApp {
                                 ui.label(RichText::new("出力先フォルダ").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
                                 ui.horizontal(|ui| {
                                     let display = p.output_dir.as_deref().unwrap_or("デフォルト (compressed/)");
-                                    ui.label(RichText::new(display).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,120)));
+                                    ui.set_max_width(ui.available_width());
+                                    ui.add(
+                                        egui::Label::new(RichText::new(display).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,120)))
+                                            .truncate()
+                                            .selectable(false),
+                                    );
                                 });
                                 ui.horizontal(|ui| {
                                     if ui.button("フォルダ選択…").clicked() {
@@ -695,7 +773,12 @@ impl VrcApp {
         egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
             ui.label(RichText::new("監視フォルダ").size(13.0).color(Color32::from_rgba_unmultiplied(255,255,255,180)).strong());
             ui.add_space(6.0);
-            ui.label(RichText::new(settings.watch_dir.as_deref().unwrap_or(&default_dir)).size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,200)));
+            ui.set_max_width(ui.available_width());
+            ui.add(
+                egui::Label::new(RichText::new(settings.watch_dir.as_deref().unwrap_or(&default_dir)).size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,200)))
+                    .truncate()
+                    .selectable(false),
+            );
             ui.label(RichText::new(if settings.watch_dir.is_some() { "カスタムパス" } else { "デフォルト (VRChat画像フォルダ)" }).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,80)));
             ui.horizontal(|ui| {
                 ui.label(RichText::new(if is_watching { "● 監視中" } else { "○ 停止中" }).size(10.0).color(if is_watching {Color32::from_rgb(16,185,129)} else {Color32::from_rgba_unmultiplied(255,255,255,80)}));
