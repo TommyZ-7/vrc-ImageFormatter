@@ -74,7 +74,7 @@ impl VrcApp {
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(0x1a, 0x1a, 0x1a))
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 13))),
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 13))),
             )
             .show(ctx, |ui| {
                 // Drag領域
@@ -130,7 +130,7 @@ impl VrcApp {
             .frame(
                 egui::Frame::new()
                     .fill(Color32::from_rgb(0x20, 0x20, 0x20))
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 13)))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 13)))
                     .inner_margin(egui::Margin::symmetric(8, 8)),
             )
             .show(ctx, |ui| {
@@ -242,7 +242,7 @@ impl VrcApp {
                 cols[i].vertical(|ui| {
                     egui::Frame::new()
                         .fill(Color32::from_rgb(0x2d, 0x2d, 0x2d))
-                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 13)))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 13)))
                         .corner_radius(8)
                         .inner_margin(egui::Margin::same(12))
                         .show(ui, |ui| {
@@ -282,7 +282,7 @@ impl VrcApp {
         let filename = item.source_path.split(&['/', '\\'][..]).last().unwrap_or(&item.source_path);
         egui::Frame::new()
             .fill(Color32::from_rgb(0x2d,0x2d,0x2d))
-            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255,255,255,13)))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,13)))
             .corner_radius(8)
             .inner_margin(egui::Margin::symmetric(12,8))
             .show(ui, |ui| {
@@ -728,7 +728,7 @@ impl VrcApp {
             }
         });
         ui.add_space(12.0);
-        egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+        egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
             ui.label(RichText::new("一般").size(13.0).color(Color32::from_rgba_unmultiplied(255,255,255,180)).strong());
             ui.add_space(8.0);
             let mut keep = settings.keep_original;
@@ -757,7 +757,7 @@ impl VrcApp {
     fn ui_about(&self, ui: &mut egui::Ui) {
         ui.heading(RichText::new("このアプリについて").size(20.0).color(Color32::WHITE).strong());
         ui.add_space(12.0);
-        egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+        egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(56.0,56.0), egui::Sense::hover());
                 ui.painter().rect_filled(rect, 12.0, Color32::from_rgb(0x00,0x78,0xd4));
