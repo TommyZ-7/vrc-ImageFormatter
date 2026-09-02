@@ -23,7 +23,7 @@ impl std::fmt::Display for CompressionFormat {
 }
 
 /// 圧縮プロファイル
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CompressionProfile {
     pub id: String,
     pub name: String,

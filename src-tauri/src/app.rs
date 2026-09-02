@@ -9,6 +9,7 @@ use egui::{Color32, RichText, Stroke, Vec2};
 use crate::compressor;
 use crate::config::{
     get_effective_watch_dir, load_settings, load_stats, persist_settings, persist_stats,
+    CompressionFormat, CompressionProfile,
 };
 use crate::queue::QueueStatus;
 use crate::{SharedState, SharedWatcher, AppState};
@@ -327,20 +328,361 @@ impl VrcApp {
     }
 
     fn ui_compression(&mut self, ui: &mut egui::Ui) {
-        // 仮: 次コミットで本実装
-        ui.heading(RichText::new("圧縮設定").size(20.0).color(Color32::WHITE).strong());
-        ui.label(RichText::new("このページは次コミットで本実装されます").size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,120)));
-        let settings_clone = self.state.lock().unwrap().settings.clone();
-        ui.label(format!("プロファイル数: {}", settings_clone.profiles.len()));
-        if ui.button("プロファイル追加（仮）").clicked() {
-            let mut s = self.state.lock().unwrap();
-            let profile = crate::config::CompressionProfile::default();
-            let id = profile.id.clone();
-            s.settings.profiles.push(profile);
-            let to_persist = s.settings.clone();
-            drop(s);
-            let _ = persist_settings(&to_persist);
-            self.expanded_profile_id = Some(id);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new("圧縮設定").size(20.0).strong().color(Color32::WHITE));
+                ui.label(
+                    RichText::new("新規画像に対して上から順にリストの圧縮処理を実行します")
+                        .size(11.0)
+                        .color(Color32::from_rgba_unmultiplied(255, 255, 255, 100)),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let btn = egui::Button::new(
+                    RichText::new("＋ プロファイル追加").size(12.0).color(Color32::WHITE).strong(),
+                )
+                .fill(Color32::from_rgb(0x00, 0x78, 0xd4))
+                .corner_radius(6);
+                if ui.add_sized([150.0, 32.0], btn).clicked() {
+                    let mut s = self.state.lock().unwrap();
+                    let profile = CompressionProfile::default();
+                    let id = profile.id.clone();
+                    s.settings.profiles.push(profile);
+                    let to_persist = s.settings.clone();
+                    drop(s);
+                    let _ = persist_settings(&to_persist);
+                    self.expanded_profile_id = Some(id);
+                }
+            });
+        });
+        ui.add_space(12.0);
+
+        let profiles = self.state.lock().unwrap().settings.profiles.clone();
+        if profiles.is_empty() {
+            egui::Frame::new()
+                .fill(Color32::from_rgb(0x2d, 0x2d, 0x2d))
+                .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 20)))
+                .corner_radius(12)
+                .inner_margin(egui::Margin::symmetric(12, 32))
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("圧縮プロファイルがありません").size(12.0).color(Color32::from_rgba_unmultiplied(255, 255, 255, 100)));
+                        ui.add_space(8.0);
+                        if ui.button(RichText::new("最初のプロファイルを追加 →").size(12.0).color(Color32::from_rgb(0x00,0x78,0xd4))).clicked() {
+                            let mut s = self.state.lock().unwrap();
+                            let profile = CompressionProfile::default();
+                            let id = profile.id.clone();
+                            s.settings.profiles.push(profile);
+                            let to_persist = s.settings.clone();
+                            drop(s);
+                            let _ = persist_settings(&to_persist);
+                            self.expanded_profile_id = Some(id);
+                        }
+                    });
+                });
+            return;
+        }
+
+        for (index, profile) in profiles.clone().into_iter().enumerate() {
+            let is_expanded = self.expanded_profile_id.as_deref() == Some(&profile.id);
+            let mut p = profile.clone();
+            let total = profiles.len();
+            let mut should_persist = false;
+            let mut should_remove = false;
+            let mut move_dir: Option<&str> = None;
+
+            let card_fill = if p.enabled {
+                Color32::from_rgb(0x1e, 0x1e, 0x1e)
+            } else {
+                Color32::from_rgba_unmultiplied(30, 30, 30, 100)
+            };
+            let stroke_color = if p.enabled {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 15)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+            };
+
+            egui::Frame::new()
+                .fill(card_fill)
+                .stroke(Stroke::new(1.0_f32, stroke_color))
+                .corner_radius(12)
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    // header
+                    ui.horizontal(|ui| {
+                        // move buttons
+                        ui.vertical(|ui| {
+                            let up_btn = egui::Button::new(RichText::new("▲").size(8.0).color(if index==0 {Color32::from_rgba_unmultiplied(255,255,255,40)} else {Color32::from_rgba_unmultiplied(255,255,255,150)} )).frame(false);
+                            if ui.add_sized([16.0,12.0], up_btn).clicked() && index>0 {
+                                move_dir = Some("up");
+                            }
+                            let down_btn = egui::Button::new(RichText::new("▼").size(8.0).color(if index==total-1 {Color32::from_rgba_unmultiplied(255,255,255,40)} else {Color32::from_rgba_unmultiplied(255,255,255,150)} )).frame(false);
+                            if ui.add_sized([16.0,12.0], down_btn).clicked() && index < total-1 {
+                                move_dir = Some("down");
+                            }
+                        });
+                        // toggle enabled
+                        let mut enabled = p.enabled;
+                        if toggle_switch(ui, &mut enabled) {
+                            p.enabled = enabled;
+                            should_persist = true;
+                        }
+                        // profile info (click to expand)
+                        let header_resp = ui.vertical(|ui| {
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&p.name).size(13.0).strong().color(Color32::WHITE));
+                                let (fmt_bg, fmt_fg) = format_colors(&p.format);
+                                egui::Frame::new().fill(fmt_bg).stroke(Stroke::new(1.0_f32, fmt_fg)).corner_radius(8).inner_margin(egui::Margin::symmetric(6,2)).show(ui, |ui| {
+                                    ui.label(RichText::new(format_label(&p.format)).size(9.0).color(fmt_fg));
+                                });
+                                if p.lossless {
+                                    egui::Frame::new().fill(Color32::from_rgba_unmultiplied(16,185,129,25)).stroke(Stroke::new(1.0_f32, Color32::from_rgb(16,185,129))).corner_radius(8).inner_margin(egui::Margin::symmetric(6,2)).show(ui, |ui| {
+                                        ui.label(RichText::new("Lossless").size(9.0).color(Color32::from_rgb(16,185,129)));
+                                    });
+                                }
+                            });
+                            let has_speed = matches!(p.format, CompressionFormat::Avif | CompressionFormat::JpegXl);
+                            let mut sub = String::new();
+                            if !p.lossless { sub.push_str(&format!("Q{} ", p.quality)); }
+                            if has_speed { sub.push_str(&format!("S{} ", p.encode_speed)); }
+                            if p.resize_enabled { sub.push_str(&format!("{}×{} ", p.width, p.height)); }
+                            if !p.suffix.is_empty() { sub.push_str(&p.suffix); }
+                            ui.label(RichText::new(sub.trim()).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,70)));
+                        }).response;
+                        if header_resp.interact(egui::Sense::click()).clicked() {
+                            if is_expanded {
+                                self.expanded_profile_id = None;
+                            } else {
+                                self.expanded_profile_id = Some(p.id.clone());
+                            }
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let icon = if is_expanded { "▲" } else { "▼" };
+                            if ui.button(RichText::new(icon).size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,100))).clicked() {
+                                if is_expanded {
+                                    self.expanded_profile_id = None;
+                                } else {
+                                    self.expanded_profile_id = Some(p.id.clone());
+                                }
+                            }
+                        });
+                    });
+
+                    if is_expanded {
+                        ui.separator();
+                        ui.add_space(8.0);
+                        // 2 columns: Basic + Encode
+                        ui.columns(2, |cols| {
+                            // Basic
+                            egui::Frame::new().fill(Color32::from_rgba_unmultiplied(20,20,20,130)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,10))).corner_radius(8).inner_margin(egui::Margin::same(10)).show(&mut cols[0], |ui| {
+                                ui.label(RichText::new("基本").size(10.0).strong().color(Color32::from_rgba_unmultiplied(255,255,255,90)));
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("プロファイル名").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                let mut name = p.name.clone();
+                                if ui.text_edit_singleline(&mut name).changed() {
+                                    p.name = name;
+                                    should_persist = true;
+                                }
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("フォーマット").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                ui.horizontal(|ui| {
+                                    for fmt in [CompressionFormat::Jpeg, CompressionFormat::Webp, CompressionFormat::Avif, CompressionFormat::JpegXl] {
+                                        let active = p.format == fmt;
+                                        let (bg, fg) = format_colors(&fmt);
+                                        let btn_bg = if active { bg } else { Color32::from_rgba_unmultiplied(255,255,255,10) };
+                                        let btn_fg = if active { fg } else { Color32::from_rgba_unmultiplied(255,255,255,80) };
+                                        let btn = egui::Button::new(RichText::new(format_label(&fmt)).size(10.0).color(btn_fg)).fill(btn_bg).corner_radius(6);
+                                        if ui.add_sized([60.0,24.0], btn).clicked() {
+                                            p.format = fmt.clone();
+                                            should_persist = true;
+                                        }
+                                    }
+                                });
+                            });
+                            // Encode
+                            egui::Frame::new().fill(Color32::from_rgba_unmultiplied(20,20,20,130)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,10))).corner_radius(8).inner_margin(egui::Margin::same(10)).show(&mut cols[1], |ui| {
+                                ui.label(RichText::new("エンコード").size(10.0).strong().color(Color32::from_rgba_unmultiplied(255,255,255,90)));
+                                ui.add_space(6.0);
+                                if p.format != CompressionFormat::Jpeg {
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("ロスレス").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let mut lossless = p.lossless;
+                                            if toggle_switch(ui, &mut lossless) {
+                                                p.lossless = lossless;
+                                                should_persist = true;
+                                            }
+                                        });
+                                    });
+                                    ui.add_space(4.0);
+                                }
+                                if !p.lossless {
+                                    ui.label(RichText::new(format!("品質: {}", p.quality)).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                    let mut q = p.quality as i32;
+                                    let resp = ui.add(egui::Slider::new(&mut q, 1..=100).show_value(false));
+                                    if resp.changed() { p.quality = q as u8; should_persist = true; }
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("").size(8.0).color(Color32::TRANSPARENT));
+                                        let mut q2 = p.quality as i32;
+                                        if ui.add(egui::DragValue::new(&mut q2).range(1..=100).speed(1)).changed() {
+                                            p.quality = q2.clamp(1,100) as u8;
+                                            should_persist = true;
+                                        }
+                                    });
+                                    ui.add_space(4.0);
+                                }
+                                let has_speed = matches!(p.format, CompressionFormat::Avif | CompressionFormat::JpegXl);
+                                if has_speed {
+                                    ui.label(RichText::new(format!("速度: {} — {}", p.encode_speed, speed_label(p.encode_speed))).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("品質").size(8.0).color(Color32::from_rgba_unmultiplied(255,255,255,80)));
+                                        let mut s = p.encode_speed as i32;
+                                        if ui.add(egui::Slider::new(&mut s, 1..=10).show_value(false)).changed() {
+                                            p.encode_speed = s as u8;
+                                            should_persist = true;
+                                        }
+                                        ui.label(RichText::new("速度").size(8.0).color(Color32::from_rgba_unmultiplied(255,255,255,80)));
+                                    });
+                                    ui.horizontal(|ui| {
+                                        let mut s2 = p.encode_speed as i32;
+                                        if ui.add(egui::DragValue::new(&mut s2).range(1..=10).speed(1)).changed() {
+                                            p.encode_speed = s2.clamp(1,10) as u8;
+                                            should_persist = true;
+                                        }
+                                        ui.label(RichText::new(speed_label(p.encode_speed)).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                    });
+                                }
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.columns(2, |cols| {
+                            // Resize
+                            egui::Frame::new().fill(Color32::from_rgba_unmultiplied(20,20,20,130)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,10))).corner_radius(8).inner_margin(egui::Margin::same(10)).show(&mut cols[0], |ui| {
+                                ui.label(RichText::new("リサイズ").size(10.0).strong().color(Color32::from_rgba_unmultiplied(255,255,255,90)));
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("有効").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let mut en = p.resize_enabled;
+                                        if toggle_switch(ui, &mut en) { p.resize_enabled = en; should_persist = true; }
+                                    });
+                                });
+                                if p.resize_enabled {
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        for (label,w,h) in [("HD",1280,720),("FHD",1920,1080),("2K",2560,1440),("4K",3840,2160)] {
+                                            if ui.small_button(label).clicked() { p.width=w; p.height=h; should_persist=true; }
+                                        }
+                                    });
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        let mut w = p.width as i32;
+                                        if ui.add(egui::DragValue::new(&mut w).range(1..=8192).speed(10)).changed() { p.width = w.max(1) as u32; should_persist=true; }
+                                        ui.label("×");
+                                        let mut h = p.height as i32;
+                                        if ui.add(egui::DragValue::new(&mut h).range(1..=8192).speed(10)).changed() { p.height = h.max(1) as u32; should_persist=true; }
+                                    });
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("アスペクト比維持").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let mut m = p.maintain_aspect;
+                                            if toggle_switch(ui, &mut m) { p.maintain_aspect = m; should_persist=true; }
+                                        });
+                                    });
+                                }
+                            });
+                            // Output
+                            egui::Frame::new().fill(Color32::from_rgba_unmultiplied(20,20,20,130)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,10))).corner_radius(8).inner_margin(egui::Margin::same(10)).show(&mut cols[1], |ui| {
+                                ui.label(RichText::new("出力").size(10.0).strong().color(Color32::from_rgba_unmultiplied(255,255,255,90)));
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("サフィックス").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                let mut suffix = p.suffix.clone();
+                                if ui.text_edit_singleline(&mut suffix).changed() { p.suffix = suffix; should_persist=true; }
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("出力先フォルダ").size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,100)));
+                                ui.horizontal(|ui| {
+                                    let display = p.output_dir.as_deref().unwrap_or("デフォルト (compressed/)");
+                                    ui.label(RichText::new(display).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,120)));
+                                });
+                                ui.horizontal(|ui| {
+                                    if ui.button("フォルダ選択…").clicked() {
+                                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                                            p.output_dir = Some(path.display().to_string());
+                                            should_persist = true;
+                                        }
+                                    }
+                                    if p.output_dir.is_some() && ui.button("リセット").clicked() {
+                                        p.output_dir = None;
+                                        should_persist = true;
+                                    }
+                                });
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let del_btn = egui::Button::new(RichText::new("🗑 削除").size(11.0).color(Color32::from_rgb(0xef,0x44,0x44))).fill(Color32::from_rgba_unmultiplied(239,68,68,20)).corner_radius(6);
+                            if ui.add_sized([70.0,24.0], del_btn).clicked() {
+                                should_remove = true;
+                            }
+                        });
+                    }
+                });
+
+            // handle persist/remove/move outside frame
+            if should_remove {
+                let mut s = self.state.lock().unwrap();
+                s.settings.profiles.retain(|x| x.id != p.id);
+                let to_persist = s.settings.clone();
+                drop(s);
+                let _ = persist_settings(&to_persist);
+                if self.expanded_profile_id.as_deref() == Some(&p.id) {
+                    self.expanded_profile_id = None;
+                }
+                continue;
+            }
+            if let Some(dir) = move_dir {
+                let mut s = self.state.lock().unwrap();
+                let mut ids: Vec<String> = s.settings.profiles.iter().map(|x| x.id.clone()).collect();
+                let pos = ids.iter().position(|x| x==&p.id).unwrap_or(index);
+                let target = if dir=="up" { pos.saturating_sub(1) } else { (pos+1).min(ids.len()-1) };
+                if pos != target {
+                    ids.swap(pos, target);
+                    let mut reordered = Vec::new();
+                    for id in &ids {
+                        if let Some(prof) = s.settings.profiles.iter().find(|x| &x.id==id) {
+                            reordered.push(prof.clone());
+                        }
+                    }
+                    s.settings.profiles = reordered;
+                    let to_persist = s.settings.clone();
+                    drop(s);
+                    let _ = persist_settings(&to_persist);
+                }
+                continue;
+            }
+            if should_persist {
+                let mut s = self.state.lock().unwrap();
+                if let Some(existing) = s.settings.profiles.iter_mut().find(|x| x.id==p.id) {
+                    *existing = p.clone();
+                }
+                let to_persist = s.settings.clone();
+                drop(s);
+                let _ = persist_settings(&to_persist);
+            } else {
+                // check if any field changed without should_persist flag (e.g., name edited)
+                if p != profile {
+                    let mut s = self.state.lock().unwrap();
+                    if let Some(existing) = s.settings.profiles.iter_mut().find(|x| x.id==p.id) {
+                        *existing = p.clone();
+                    }
+                    let to_persist = s.settings.clone();
+                    drop(s);
+                    let _ = persist_settings(&to_persist);
+                }
+            }
+            ui.add_space(6.0);
         }
     }
 
@@ -454,6 +796,63 @@ fn compression_ratio(original: u64, compressed: u64) -> String {
     if original == 0 { return "0%".to_string(); }
     let ratio = (1.0 - compressed as f64 / original as f64) * 100.0;
     format!("{:.1}%", ratio)
+}
+
+fn format_label(fmt: &CompressionFormat) -> &'static str {
+    match fmt {
+        CompressionFormat::Jpeg => "JPEG",
+        CompressionFormat::Webp => "WebP",
+        CompressionFormat::Avif => "AVIF",
+        CompressionFormat::JpegXl => "JPEG XL",
+    }
+}
+fn format_colors(fmt: &CompressionFormat) -> (Color32, Color32) {
+    match fmt {
+        CompressionFormat::Jpeg => (
+            Color32::from_rgba_unmultiplied(245, 158, 11, 25),
+            Color32::from_rgb(245, 158, 11),
+        ),
+        CompressionFormat::Webp => (
+            Color32::from_rgba_unmultiplied(14, 165, 233, 25),
+            Color32::from_rgb(14, 165, 233),
+        ),
+        CompressionFormat::Avif => (
+            Color32::from_rgba_unmultiplied(139, 92, 246, 25),
+            Color32::from_rgb(139, 92, 246),
+        ),
+        CompressionFormat::JpegXl => (
+            Color32::from_rgba_unmultiplied(16, 185, 129, 25),
+            Color32::from_rgb(16, 185, 129),
+        ),
+    }
+}
+fn speed_label(v: u8) -> &'static str {
+    match v {
+        1..=2 => "最高品質",
+        3..=4 => "高品質",
+        5..=6 => "バランス",
+        7..=8 => "高速",
+        _ => "最速",
+    }
+}
+
+fn toggle_switch(ui: &mut egui::Ui, enabled: &mut bool) -> bool {
+    let desired_size = Vec2::new(36.0, 20.0);
+    let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+    if response.clicked() {
+        *enabled = !*enabled;
+        response.mark_changed();
+    }
+    let bg = if *enabled {
+        Color32::from_rgb(0x00, 0x78, 0xd4)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 30)
+    };
+    ui.painter().rect_filled(rect, 10.0, bg);
+    let knob_x = if *enabled { rect.max.x - 9.0 } else { rect.min.x + 9.0 };
+    let knob_center = egui::pos2(knob_x, rect.center().y);
+    ui.painter().circle_filled(knob_center, 7.0, Color32::WHITE);
+    response.changed()
 }
 
 // ---- watcher / processor (adapted from lib.rs) ----
