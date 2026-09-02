@@ -686,30 +686,31 @@ impl VrcApp {
         }
     }
 
-    fn ui_settings(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
+    fn ui_settings(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading(RichText::new("アプリ設定").size(20.0).color(Color32::WHITE).strong());
         ui.add_space(12.0);
-        let mut settings = self.state.lock().unwrap().settings.clone();
+        let settings = self.state.lock().unwrap().settings.clone();
         let default_dir = crate::config::get_default_watch_dir().map(|p| p.display().to_string()).unwrap_or_else(|| "未設定".to_string());
-        egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+        let is_watching = self.state.lock().unwrap().is_watching;
+        egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
             ui.label(RichText::new("監視フォルダ").size(13.0).color(Color32::from_rgba_unmultiplied(255,255,255,180)).strong());
             ui.add_space(6.0);
             ui.label(RichText::new(settings.watch_dir.as_deref().unwrap_or(&default_dir)).size(12.0).color(Color32::from_rgba_unmultiplied(255,255,255,200)));
             ui.label(RichText::new(if settings.watch_dir.is_some() { "カスタムパス" } else { "デフォルト (VRChat画像フォルダ)" }).size(10.0).color(Color32::from_rgba_unmultiplied(255,255,255,80)));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(if is_watching { "● 監視中" } else { "○ 停止中" }).size(10.0).color(if is_watching {Color32::from_rgb(16,185,129)} else {Color32::from_rgba_unmultiplied(255,255,255,80)}));
+            });
             ui.add_space(8.0);
+            let mut do_restart = false;
             ui.horizontal(|ui| {
                 if ui.button("変更…").clicked() {
-                    // rfdはblockingではないため、別スレッドで開く必要があるが、まずは簡易的にtry
                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
                         let mut s = self.state.lock().unwrap();
                         s.settings.watch_dir = Some(path.display().to_string());
                         let to_persist = s.settings.clone();
-                        let watch_dir = s.settings.watch_dir.clone();
-                        let is_watching_before = s.is_watching;
                         drop(s);
                         let _ = persist_settings(&to_persist);
-                        // watcher再起動が必要だが、現状は再起動を促すメッセージのみ
-                        let _ = (watch_dir, is_watching_before);
+                        do_restart = true;
                     }
                 }
                 if settings.watch_dir.is_some() && ui.button("リセット").clicked() {
@@ -718,8 +719,13 @@ impl VrcApp {
                     let to_persist = s.settings.clone();
                     drop(s);
                     let _ = persist_settings(&to_persist);
+                    do_restart = true;
                 }
             });
+            if do_restart {
+                // ponytail: 即時再起動、失敗してもログのみ
+                restart_watcher(ctx.clone(), self.state.clone(), self.watcher.clone());
+            }
         });
         ui.add_space(12.0);
         egui::Frame::new().fill(Color32::from_rgb(0x2d,0x2d,0x2d)).stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(255,255,255,13))).corner_radius(8).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
@@ -957,6 +963,15 @@ fn setup_watcher(ctx: egui::Context, state: SharedState, watcher_state: SharedWa
             state.lock().unwrap().is_watching = false;
         }
     }
+}
+
+fn restart_watcher(ctx: egui::Context, state: SharedState, watcher: SharedWatcher) {
+    {
+        let mut w = watcher.lock().unwrap();
+        *w = None;
+    }
+    // ponytail: 単純にdropして再作成。inotifyのlimitはYAGNI
+    setup_watcher(ctx, state, watcher);
 }
 
 fn start_queue_processor(ctx: egui::Context, state: SharedState) {
