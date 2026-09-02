@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
-use tauri::AppHandle;
-use tauri::Manager;
 
 /// 圧縮フォーマット
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -98,10 +96,15 @@ impl Default for AppSettings {
 }
 
 /// デフォルトのVRChat画像フォルダ
+// ponytail: HOMEフォールバックでLinux対応。ProtonパスやXDGはYAGNI、必要になればdirsクレートで拡張
 pub fn get_default_watch_dir() -> Option<PathBuf> {
-    std::env::var("USERPROFILE").ok().map(|home| {
-        PathBuf::from(home).join("Pictures").join("VRChat")
-    })
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        return Some(PathBuf::from(home).join("Pictures").join("VRChat"));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        return Some(PathBuf::from(home).join("Pictures").join("VRChat"));
+    }
+    dirs::picture_dir().map(|p| p.join("VRChat"))
 }
 
 /// 有効な監視ディレクトリを取得
@@ -115,32 +118,26 @@ pub fn get_effective_watch_dir(settings: &AppSettings) -> Option<PathBuf> {
 
 // ============ ファイルパス取得 ============
 
-fn settings_path(app_handle: &AppHandle) -> Option<PathBuf> {
-    app_handle
-        .path()
-        .app_config_dir()
-        .ok()
-        .map(|dir| dir.join("settings.json"))
+fn settings_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("vrc-image-formatter").join("settings.json"))
 }
 
-fn stats_path(app_handle: &AppHandle) -> Option<PathBuf> {
-    app_handle
-        .path()
-        .app_data_dir()
-        .ok()
-        .map(|dir| dir.join("stats.json"))
+fn stats_path() -> Option<PathBuf> {
+    dirs::data_dir()
+        .or_else(dirs::config_dir)
+        .map(|dir| dir.join("vrc-image-formatter").join("stats.json"))
 }
 
 // ============ 設定ファイル読み書き ============
 
-pub fn load_settings(app_handle: &AppHandle) -> Option<AppSettings> {
-    let path = settings_path(app_handle)?;
+pub fn load_settings() -> Option<AppSettings> {
+    let path = settings_path()?;
     let content = fs::read_to_string(path).ok()?;
     serde_json::from_str(&content).ok()
 }
 
-pub fn persist_settings(app_handle: &AppHandle, settings: &AppSettings) -> Result<(), String> {
-    let path = settings_path(app_handle).ok_or("settings path not found")?;
+pub fn persist_settings(settings: &AppSettings) -> Result<(), String> {
+    let path = settings_path().ok_or("settings path not found")?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -151,14 +148,14 @@ pub fn persist_settings(app_handle: &AppHandle, settings: &AppSettings) -> Resul
 
 // ============ 統計ファイル読み書き ============
 
-pub fn load_stats(app_handle: &AppHandle) -> Option<CompressionStats> {
-    let path = stats_path(app_handle)?;
+pub fn load_stats() -> Option<CompressionStats> {
+    let path = stats_path()?;
     let content = fs::read_to_string(path).ok()?;
     serde_json::from_str(&content).ok()
 }
 
-pub fn persist_stats(app_handle: &AppHandle, stats: &CompressionStats) -> Result<(), String> {
-    let path = stats_path(app_handle).ok_or("stats path not found")?;
+pub fn persist_stats(stats: &CompressionStats) -> Result<(), String> {
+    let path = stats_path().ok_or("stats path not found")?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
